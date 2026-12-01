@@ -1,0 +1,35 @@
+core/internal/db/migrations_test.go
+  s_d2e80e18db9348::t_8596c3cee77842 1-131
+core/internal/db/db_test.go
+  s_d2e80e18db9348::t_8596c3cee77842 54-72,82,97
+core/internal/sources/sources.go
+  s_d2e80e18db9348::t_8b355f1c7128a6 45-46
+core/internal/jobs/refresh.go
+  s_d2e80e18db9348::t_8b355f1c7128a6 290
+core/internal/sources/ecapi/ecapi_test.go
+  s_d2e80e18db9348::t_cafed994478349 86-87,89,91,100-115,134,137,143
+  s_d2e80e18db9348::t_5ceacf80485734 88,90,92-99,117-119,121-123,127-128,136,138-142,144-146,148,152-159
+  s_d2e80e18db9348::t_b87536cc86c71b 116
+core/internal/sources/ecapi/ecapi.go
+  s_d2e80e18db9348::t_cafed994478349 79-88,181,198
+  s_d2e80e18db9348::t_8b355f1c7128a6 58-62,67,76-78,195
+  s_d2e80e18db9348::t_b87536cc86c71b 163,194,197,199-206
+core/internal/db/migrations/00016_jd_listing_ids.sql
+  s_d2e80e18db9348::t_67867f5dbc24c8 1-78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "692f91249a048b59f71c566c0fdb8a083edce444",
+  "prompts": {},
+  "sessions": {
+    "s_d2e80e18db9348": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ba1149b5-6511-4f16-958a-f3d91ffb3023",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "FinA1ee <39509457+FinA1ee@users.noreply.github.com>"
+    }
+  }
+}
