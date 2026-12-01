@@ -287,7 +287,7 @@ func (w *RefreshSourceWorker) pinnedNotReturned(ctx context.Context, q *store.Qu
 		if seen[p.ExternalID] {
 			continue
 		}
-		o, ok, err := looker.Lookup(ctx, p.ExternalID)
+		o, ok, err := looker.Lookup(ctx, p.ExternalID, p.TitleOriginal)
 		switch {
 		case err != nil:
 			slog.WarnContext(ctx, "refresh: look up pinned listing", "product", productID, "offer", p.ID, "err", err)

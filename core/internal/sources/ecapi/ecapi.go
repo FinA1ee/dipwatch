@@ -55,16 +55,16 @@ func (j *JD) Search(ctx context.Context, q sources.Query) ([]sources.Offer, erro
 	return parseJD(body, limit)
 }
 
-// Lookup fetches one JD listing by its itemId: the API takes an item id as the
-// keyword. The answer may encode the id differently, so a single result is
-// taken as the listing; the offer keeps the id it was stored under.
-func (j *JD) Lookup(ctx context.Context, externalID string) (sources.Offer, bool, error) {
-	params := url.Values{"apkey": {j.APIKey}, "key_id": {j.KeyID}, "keyword": {externalID}, "pageSize": {"5"}}
+// Lookup fetches one JD listing: it searches the API for the listing's title
+// and takes the result with the stored id. The API's own itemId is no use as a
+// keyword, because it changes from call to call (see listingID).
+func (j *JD) Lookup(ctx context.Context, externalID, title string) (sources.Offer, bool, error) {
+	params := url.Values{"apkey": {j.APIKey}, "key_id": {j.KeyID}, "keyword": {title}, "pageSize": {"10"}}
 	body, err := get(ctx, j.HTTP, strings.TrimRight(j.URL, "/")+"/jingdong/getJdUnionItems", params)
 	if err != nil {
 		return sources.Offer{}, false, err
 	}
-	offers, err := parseJD(body, 5)
+	offers, err := parseJD(body, 10)
 	if err != nil {
 		return sources.Offer{}, false, err
 	}
@@ -73,12 +73,19 @@ func (j *JD) Lookup(ctx context.Context, externalID string) (sources.Offer, bool
 			return o, true, nil
 		}
 	}
-	if len(offers) != 1 {
-		return sources.Offer{}, false, nil // gone, or ambiguous: do not guess
+	return sources.Offer{}, false, nil // gone, or its shop, title or list price changed
+}
+
+// listingID names a listing by the stable part of its itemId. The API hands
+// out a new itemId for the same listing on every call: the part before the
+// last "_" changes, the part after it does not. Keying on the whole itemId
+// stored the same listing again on each refresh. Migration 00016 rekeys
+// stored listings the same way; keep the two in step.
+func listingID(itemID string) string {
+	if i := strings.LastIndexByte(itemID, '_'); i >= 0 && i < len(itemID)-1 {
+		return "jd-" + itemID[i+1:]
 	}
-	o := offers[0]
-	o.ExternalID = externalID
-	return o, true, nil
+	return itemID
 }
 
 // get calls the API. The URL carries the API key, so transport errors are
@@ -153,6 +160,7 @@ func parseJD(body []byte, limit int) ([]sources.Offer, error) {
 	}
 
 	offers := make([]sources.Offer, 0, len(data.List))
+	seen := map[string]int{} // listing id -> index in offers
 	for _, it := range data.List {
 		purchase := json.Number("")
 		if it.PurchasePriceInfo.Code.String() == "200" {
@@ -170,6 +178,7 @@ func parseJD(body []byte, limit int) ([]sources.Offer, error) {
 		if link == "" {
 			continue
 		}
+		id := listingID(it.ItemID)
 		seller := "third_party"
 		if it.Owner == "g" {
 			seller = "official"
@@ -182,10 +191,19 @@ func parseJD(body []byte, limit int) ([]sources.Offer, error) {
 			"shop": it.ShopInfo.ShopName, "owner": it.Owner, "category": it.CategoryInfo.Cid3Name,
 			"list_price": it.PriceInfo.Price.String(), "price_used": price,
 		})
-		offers = append(offers, sources.Offer{
-			ExternalID: it.ItemID, URL: link, Title: it.SkuName, PriceMinor: minor, Currency: "CNY",
+		o := sources.Offer{
+			ExternalID: id, URL: link, Title: it.SkuName, PriceMinor: minor, Currency: "CNY",
 			Condition: condition, Availability: "in_stock", SellerType: seller, Raw: raw,
-		})
+		}
+		// The same listing twice in one answer: keep the lower price.
+		if i, ok := seen[id]; ok {
+			if minor < offers[i].PriceMinor {
+				offers[i] = o
+			}
+			continue
+		}
+		seen[id] = len(offers)
+		offers = append(offers, o)
 		if len(offers) == limit {
 			break
 		}
