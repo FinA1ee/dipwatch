@@ -83,35 +83,78 @@ func TestJDRequestAndKeyNotInErrors(t *testing.T) {
 	}
 }
 
+// The API hands out a new itemId for the same listing on every call; only the
+// part after the last "_" stays. Tokens below are from production (RTX 5090).
+func TestJDExternalIDIsStable(t *testing.T) {
+	item := func(id, title, price string) string {
+		return `{"itemId":"` + id + `","skuName":"` + title + `","owner":"p","materialUrl":"jingfen.jd.com/detail/` + id + `.html",
+			"priceInfo":{"price":` + price + `},"purchasePriceInfo":{"code":200,"purchasePrice":` + price + `},"shopInfo":{"shopName":"s"}}`
+	}
+	parse := func(items ...string) []sources.Offer {
+		offers, err := parseJD([]byte(`{"code":200,"msg":"suc","data":{"list":[`+strings.Join(items, ",")+`]}}`), 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return offers
+	}
+	a := parse(item("3o4JislqPR4F3lmul0IeF3lmul0Ie4_3cvPR8fblXsCx6OpPR", "RTX 5090", "33899"))[0]
+	b := parse(item("3o4JislqPR4F3fJ1QlOJF3fJ1QlOJ4_3cvPR8fblXsCx6OpPR", "RTX 5090", "32000"))[0]
+	if a.ExternalID != "jd-3cvPR8fblXsCx6OpPR" || b.ExternalID != a.ExternalID {
+		t.Fatalf("same listing, new token: %q vs %q", a.ExternalID, b.ExternalID)
+	}
+	// Same shop and title, another item (another price): another listing.
+	if c := parse(item("1Z4On3AUGPxdJ2eO3nkDdJ2eO3nkD4_3fgGzik0Lt3Sn07RC3", "RTX 5090", "35199"))[0]; c.ExternalID == a.ExternalID {
+		t.Fatal("another item under the same title must be another listing")
+	}
+	// An id without the separator is kept whole.
+	if o := parse(item("plain", "RTX 5090", "1"))[0]; o.ExternalID != "plain" {
+		t.Fatalf("plain id: %q", o.ExternalID)
+	}
+	// The same listing twice in one answer collapses to the cheaper.
+	got := parse(item("x1_3cvPR8fblXsCx6OpPR", "RTX 5090", "100"), item("x2_3cvPR8fblXsCx6OpPR", "RTX 5090", "90"))
+	if len(got) != 1 || got[0].PriceMinor != 9000 || got[0].URL != "https://jingfen.jd.com/detail/x2_3cvPR8fblXsCx6OpPR.html" {
+		t.Fatalf("duplicates in one answer: %+v", got)
+	}
+}
+
 func TestJDLookup(t *testing.T) {
-	item := func(id string) string {
-		return `{"itemId":"` + id + `","skuName":"RTX 5090 32G","owner":"p","materialUrl":"jingfen.jd.com/detail/` + id + `.html",
-			"priceInfo":{"price":36283.79},"purchasePriceInfo":{"code":200,"purchasePrice":36283.79}}`
+	item := func(id, title string) string {
+		return `{"itemId":"` + id + `","skuName":"` + title + `","owner":"p","materialUrl":"jingfen.jd.com/detail/` + id + `.html",
+			"priceInfo":{"price":36283.79},"purchasePriceInfo":{"code":200,"purchasePrice":36283.79},"shopInfo":{"shopName":"s"}}`
 	}
 	var answer string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("keyword") != "stored-id" {
-			t.Errorf("keyword %q, want the stored id", r.URL.Query().Get("keyword"))
+		if r.URL.Query().Get("keyword") != "RTX 5090 32G" {
+			t.Errorf("keyword %q, want the listing title", r.URL.Query().Get("keyword"))
 		}
 		_, _ = w.Write([]byte(answer))
 	}))
 	defer srv.Close()
 	j := &JD{HTTP: srv.Client(), URL: srv.URL, APIKey: "k", KeyID: "J1"}
+	stored := parseOne(t, item("old_3cvPR8fblXsCx6OpPR", "RTX 5090 32G")).ExternalID
 
-	// The API answers with the same listing under another encoding of its id.
-	answer = `{"code":200,"msg":"suc","data":{"list":[` + item("other-encoding") + `]}}`
-	o, ok, err := j.Lookup(context.Background(), "stored-id")
-	if err != nil || !ok || o.ExternalID != "stored-id" || o.PriceMinor != 3628379 {
-		t.Fatalf("single result: %+v, %v, %v", o, ok, err)
+	// Among several results, the one with the stored id is the listing.
+	answer = `{"code":200,"msg":"suc","data":{"list":[` + item("x_other", "RTX 5090 32G D") + `,` + item("new_3cvPR8fblXsCx6OpPR", "RTX 5090 32G") + `]}}`
+	o, ok, err := j.Lookup(context.Background(), stored, "RTX 5090 32G")
+	if err != nil || !ok || o.ExternalID != stored || o.PriceMinor != 3628379 {
+		t.Fatalf("found: %+v, %v, %v", o, ok, err)
 	}
-	// Several results without the id: do not guess.
-	answer = `{"code":200,"msg":"suc","data":{"list":[` + item("a") + `,` + item("b") + `]}}`
-	if _, ok, err := j.Lookup(context.Background(), "stored-id"); ok || err != nil {
-		t.Fatalf("ambiguous: ok %v, %v", ok, err)
+	// Results without the stored id: the listing is gone.
+	answer = `{"code":200,"msg":"suc","data":{"list":[` + item("x_other", "RTX 5090 32G D") + `]}}`
+	if _, ok, err := j.Lookup(context.Background(), stored, "RTX 5090 32G"); ok || err != nil {
+		t.Fatalf("other listing: ok %v, %v", ok, err)
 	}
-	// No results: the listing is gone.
 	answer = `{"code":200,"msg":"suc","data":{"list":[]}}`
-	if _, ok, err := j.Lookup(context.Background(), "stored-id"); ok || err != nil {
+	if _, ok, err := j.Lookup(context.Background(), stored, "RTX 5090 32G"); ok || err != nil {
 		t.Fatalf("gone: ok %v, %v", ok, err)
 	}
+}
+
+func parseOne(t *testing.T, item string) sources.Offer {
+	t.Helper()
+	offers, err := parseJD([]byte(`{"code":200,"msg":"suc","data":{"list":[`+item+`]}}`), 1)
+	if err != nil || len(offers) != 1 {
+		t.Fatalf("parse: %+v, %v", offers, err)
+	}
+	return offers[0]
 }

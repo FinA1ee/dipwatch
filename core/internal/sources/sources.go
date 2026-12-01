@@ -42,7 +42,8 @@ type Strategy interface {
 // results, so a listing outside them is not gone from the store).
 type Looker interface {
 	// Lookup returns the listing, or ok false when the store no longer has it.
-	Lookup(ctx context.Context, externalID string) (offer Offer, ok bool, err error)
+	// The title is the one stored with the listing, for stores that can only search.
+	Lookup(ctx context.Context, externalID, title string) (offer Offer, ok bool, err error)
 }
 
 // Source is a store with its strategies in the order they should be tried.

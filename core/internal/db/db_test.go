@@ -51,6 +51,25 @@ func TestMigrateCreatesAppSchemaAndIsIdempotent(t *testing.T) {
 // Two processes (or test packages) starting at once must not run migrations in parallel.
 // Uses a throwaway database so the migrations really run from scratch.
 func TestConcurrentMigrateOnFreshDatabase(t *testing.T) {
+	freshURL := freshDatabase(t)
+	ctx := context.Background()
+
+	const runs = 4
+	errs := make(chan error, runs)
+	for range runs {
+		go func() { errs <- Migrate(ctx, freshURL) }()
+	}
+	for range runs {
+		if err := <-errs; err != nil {
+			t.Errorf("concurrent migrate: %v", err)
+		}
+	}
+}
+
+// freshDatabase creates an empty database next to DATABASE_URL's, dropped when
+// the test ends, and returns its URL.
+func freshDatabase(t *testing.T) string {
+	t.Helper()
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {
 		t.Skip("DATABASE_URL not set")
@@ -60,7 +79,7 @@ func TestConcurrentMigrateOnFreshDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	t.Cleanup(admin.Close)
 
 	name := fmt.Sprintf("dipwatch_migrate_test_%d", time.Now().UnixNano())
 	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name); err != nil {
@@ -75,16 +94,5 @@ func TestConcurrentMigrateOnFreshDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	u.Path = "/" + name
-	freshURL := u.String()
-
-	const runs = 4
-	errs := make(chan error, runs)
-	for range runs {
-		go func() { errs <- Migrate(ctx, freshURL) }()
-	}
-	for range runs {
-		if err := <-errs; err != nil {
-			t.Errorf("concurrent migrate: %v", err)
-		}
-	}
+	return u.String()
 }
