@@ -1,0 +1,98 @@
+web/src/pages/MyProducts/modules/SettingsModule/Component/SettingsForm.tsx
+  s_d2e80e18db9348::t_325905df6749fd 3,12,42-52
+core/internal/alerts/wording.go
+  s_d2e80e18db9348::t_4ed01fb80db781 8,85,89,103,108-110,112-115,117-119
+  s_d2e80e18db9348::t_81709ae5477f27 1-7,9-84,86-88,90-102,104-107,111,120-131
+  s_d2e80e18db9348::t_0f38bad43fc8a0 116
+core/internal/store/queries/watch.sql
+  s_d2e80e18db9348::t_a8c1edb6ece9a3 43
+core/internal/store/models.go
+  s_d2e80e18db9348::t_a8c1edb6ece9a3 144
+README.md
+  s_d2e80e18db9348::t_39bb13182f5250 62
+core/internal/http/admin.go
+  s_d2e80e18db9348::t_95281022b67422 29
+core/internal/money/money_test.go
+  s_d2e80e18db9348::t_f8aeeab1e00c3b 56-76
+core/internal/store/queries/users.sql
+  s_d2e80e18db9348::t_a8c1edb6ece9a3 11
+core/internal/runs/runs.go
+  s_d2e80e18db9348::t_95281022b67422 33,47
+core/internal/store/watch.sql.go
+  s_d2e80e18db9348::t_a8c1edb6ece9a3 114,132,158
+core/internal/notify/notify_test.go
+  s_d2e80e18db9348::t_544d83a96c85ec 6,54-59,70,121-123,125,127-174
+  s_d2e80e18db9348::t_ac1198d9bd5659 124,126
+web/src/hooks/useAlertSettings.ts
+  s_d2e80e18db9348::t_126081de86565b 10-11
+web/src/pages/MyProducts/modules/SettingsModule/View/SettingsView.tsx
+  s_d2e80e18db9348::t_325905df6749fd 9,16,25-27,31,37,40,44,53
+core/internal/store/queries/alerts.sql
+  s_d2e80e18db9348::t_a8c1edb6ece9a3 13
+web/src/services/tracking.ts
+  s_d2e80e18db9348::t_325905df6749fd 56-60,62
+web/src/pages/Search/modules/ResultsModule/Component/TrackPrompt.tsx
+  s_d2e80e18db9348::t_126081de86565b 12-13
+web/src/pages/Product/modules/TrackModule/Component/AlertChannel.tsx
+  s_d2e80e18db9348::t_744b8572927e2a 2,6,18,22,24,59-65,72-75
+core/internal/jobs/notify_test.go
+  s_d2e80e18db9348::t_02ab318f7e6633 19-20,39,82,102-167
+core/internal/http/tracking.go
+  s_d2e80e18db9348::t_041c2fae3a05f7 23-24,131,139-140,143,168,183
+  s_d2e80e18db9348::t_74ff0703eedc46 61
+core/internal/store/alerts.sql.go
+  s_d2e80e18db9348::t_a8c1edb6ece9a3 18,45,68
+core/internal/notify/notify.go
+  s_d2e80e18db9348::t_ccd03a4e1e64b8 137,148
+  s_d2e80e18db9348::t_ae03f78f729d85 1-2,19,67-89,97,101-136,138-147,149-156,158-159,161-163
+core/internal/tracking/tracking_test.go
+  s_d2e80e18db9348::t_74ff0703eedc46 118,121-122,124-128
+core/internal/store/users.sql.go
+  s_d2e80e18db9348::t_a8c1edb6ece9a3 23,36,42,47,53-58
+core/internal/db/migrations/00017_bark_alerts.sql
+  s_d2e80e18db9348::t_091d89b0ab321c 1-17
+web/src/pages/Product/modules/TrackModule/View/TrackView.tsx
+  s_d2e80e18db9348::t_126081de86565b 13,58-60
+  s_d2e80e18db9348::t_744b8572927e2a 104,154,158-164,186-187
+core/internal/alerts/wording_test.go
+  s_d2e80e18db9348::t_0f38bad43fc8a0 1-69
+core/internal/tracking/tracking.go
+  s_d2e80e18db9348::t_08f65740bea1af 445,451
+  s_d2e80e18db9348::t_74ff0703eedc46 11
+  s_d2e80e18db9348::t_041c2fae3a05f7 39,101,110,406,410-411,421-427,433-435,440,443-444,446-450,452-454
+contracts/openapi.yaml
+  s_d2e80e18db9348::t_d87768c5dfdc3f 58,681-684,693,780-782,795,902,1021,1316,1554,1582
+web/src/services/schema.d.ts
+  s_d2e80e18db9348::t_d87768c5dfdc3f 180-181,333,679-680,734-735,795,862,1158,1451
+core/cmd/worker/main.go
+  s_d2e80e18db9348::t_6b9b1ae515f791 103,149-153
+core/internal/jobs/alerts.go
+  s_d2e80e18db9348::t_cea079e6c32ec2 5,58,61-62,79,82-86,91,97-99,101,111,115-125,127-139,146-147,149-152,155-189
+docs/design.md
+  s_d2e80e18db9348::t_3011e3968f46b1 285-286
+core/internal/money/money.go
+  s_d2e80e18db9348::t_f8aeeab1e00c3b 71-102
+web/src/pages/Search/modules/ResultsModule/View/ResultsSummaryView.tsx
+  s_d2e80e18db9348::t_744b8572927e2a 35
+core/internal/alerts/check.go
+  s_d2e80e18db9348::t_fd0225586281b2 26,108,183,188-189
+web/src/pages/Privacy/index.tsx
+  s_d2e80e18db9348::t_744b8572927e2a 47,68,74-75
+  s_d2e80e18db9348::t_126081de86565b 69-70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "3a51f7ab1a33ed3b7c4ac5bd5301405af929645d",
+  "prompts": {},
+  "sessions": {
+    "s_d2e80e18db9348": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ba1149b5-6511-4f16-958a-f3d91ffb3023",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "FinA1ee <39509457+FinA1ee@users.noreply.github.com>"
+    }
+  }
+}
