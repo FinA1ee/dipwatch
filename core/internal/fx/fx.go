@@ -144,6 +144,8 @@ type Point struct {
 	At       time.Time
 	Minor    int64
 	Currency string
+	Offer    int64     // the listing the price is for; points of one listing share it
+	GoneAt   time.Time // when the listing was last seen, if it is no longer listed; zero: still listed
 }
 
 // DayLow is the lowest price of one UTC day, in CNY minor units.
@@ -152,22 +154,67 @@ type DayLow struct {
 	CNY int64
 }
 
-// DailyLows reduces points (oldest first) to the lowest CNY value per UTC day.
-// Today's rates are used for every day, so a line drawn from them shows price
-// moves rather than exchange-rate moves. Points without a rate are left out.
-func (r Rates) DailyLows(points []Point) []DayLow {
-	var out []DayLow
+// DailyLows is the lowest CNY price on each UTC day, from the first point's
+// day through until. Points are oldest first. A price is recorded only when it
+// changes, so a listing keeps its last price on later days, through the day it
+// was last seen: the low of a day is over every listing's price in effect then,
+// not only the points recorded that day. A day when no listing is known keeps
+// the day before's low. Today's rates are used for every day, so a line drawn
+// from them shows price moves rather than exchange-rate moves. Points without
+// a rate are left out.
+func (r Rates) DailyLows(points []Point, until time.Time) []DayLow {
+	type price struct {
+		day, goneDay string // goneDay "": still listed
+		offer, cny   int64
+	}
+	prices := make([]price, 0, len(points))
 	for _, p := range points {
 		cny, err := r.ToCNYMinor(p.Minor, p.Currency)
 		if err != nil {
 			continue
 		}
-		day := p.At.UTC().Format(time.DateOnly)
-		if n := len(out); n > 0 && out[n-1].Day == day {
-			out[n-1].CNY = min(out[n-1].CNY, cny)
-			continue
+		pr := price{day: p.At.UTC().Format(time.DateOnly), offer: p.Offer, cny: cny}
+		if !p.GoneAt.IsZero() {
+			pr.goneDay = p.GoneAt.UTC().Format(time.DateOnly)
 		}
-		out = append(out, DayLow{Day: day, CNY: cny})
+		prices = append(prices, pr)
+	}
+	if len(prices) == 0 {
+		return nil
+	}
+	first, err := time.Parse(time.DateOnly, prices[0].day)
+	if err != nil {
+		return nil
+	}
+	last := until.UTC().Truncate(24 * time.Hour)
+	current := map[int64]price{} // each listing's price in effect
+	var out []DayLow
+	next := 0
+	for d := first; !d.After(last); d = d.AddDate(0, 0, 1) {
+		day := d.Format(time.DateOnly)
+		low, have := int64(0), false
+		take := func(cny int64) {
+			if !have || cny < low {
+				low, have = cny, true
+			}
+		}
+		// Prices carried from earlier days count on this one too, up to the
+		// listing's change today: it had the old price until then.
+		for _, c := range current {
+			if c.goneDay == "" || day <= c.goneDay {
+				take(c.cny)
+			}
+		}
+		for ; next < len(prices) && prices[next].day <= day; next++ {
+			take(prices[next].cny)
+			current[prices[next].offer] = prices[next]
+		}
+		switch {
+		case have:
+			out = append(out, DayLow{Day: day, CNY: low})
+		case len(out) > 0:
+			out = append(out, DayLow{Day: day, CNY: out[len(out)-1].CNY})
+		}
 	}
 	return out
 }

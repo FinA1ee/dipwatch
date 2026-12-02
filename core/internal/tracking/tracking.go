@@ -292,7 +292,7 @@ func history(ctx context.Context, q *store.Queries, rates fx.Rates, r store.List
 			return nil, err
 		}
 		for _, p := range rows {
-			points = append(points, fx.Point{At: p.ObservedAt.Time, Minor: p.PriceMinor, Currency: p.Currency})
+			points = append(points, fx.Point{At: p.ObservedAt.Time, Minor: p.PriceMinor, Currency: p.Currency, Offer: p.OfferID, GoneAt: p.GoneAt.Time})
 		}
 	} else {
 		sources := r.Sources
@@ -304,10 +304,10 @@ func history(ctx context.Context, q *store.Queries, rates fx.Rates, r store.List
 			return nil, err
 		}
 		for _, p := range rows {
-			points = append(points, fx.Point{At: p.ObservedAt.Time, Minor: p.PriceMinor, Currency: p.Currency})
+			points = append(points, fx.Point{At: p.ObservedAt.Time, Minor: p.PriceMinor, Currency: p.Currency, Offer: p.OfferID, GoneAt: p.GoneAt.Time})
 		}
 	}
-	lows := rates.DailyLows(points)
+	lows := rates.DailyLows(points, time.Now())
 	// The baseline is the tracked price when tracking started; it opens the line
 	// when no refresh has recorded a price on that day yet.
 	if b := r.BaselinePriceCnyMinor; b != nil && (len(lows) == 0 || lows[0].Day != start.Format(time.DateOnly)) {

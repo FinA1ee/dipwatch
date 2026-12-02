@@ -103,14 +103,58 @@ func TestDailyLows(t *testing.T) {
 	r := Rates{Rates: map[string]float64{"JPY": 21}} // 1 CNY = 21 JPY
 	day := func(d, h int) time.Time { return time.Date(2026, 11, d, h, 0, 0, 0, time.UTC) }
 	got := r.DailyLows([]Point{
-		{At: day(24, 1), Minor: 120000, Currency: "CNY"},
-		{At: day(24, 9), Minor: 110000, Currency: "CNY"}, // lower the same day
-		{At: day(25, 3), Minor: 21000, Currency: "JPY"},  // ¥1,000 in CNY
-		{At: day(25, 4), Minor: 5, Currency: "XXX"},      // no rate: left out
-	})
+		{At: day(24, 1), Minor: 120000, Currency: "CNY", Offer: 1},
+		{At: day(24, 9), Minor: 110000, Currency: "CNY", Offer: 1}, // lower the same day
+		{At: day(25, 3), Minor: 21000, Currency: "JPY", Offer: 2},  // ¥1,000 in CNY
+		{At: day(25, 4), Minor: 5, Currency: "XXX", Offer: 3},      // no rate: left out
+	}, day(25, 12))
 	want := []DayLow{{Day: "2026-11-24", CNY: 110000}, {Day: "2026-11-25", CNY: 100000}}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
+// A listing whose price does not change records no more points; it is still
+// the cheapest on later days. Only listings that are gone stop counting.
+func TestDailyLowsCarriesEachListing(t *testing.T) {
+	r := Rates{}
+	day := func(d int) time.Time { return time.Date(2026, 11, d, 8, 0, 0, 0, time.UTC) }
+	cny := func(d int, minor, offer int64) Point {
+		return Point{At: day(d), Minor: minor, Currency: "CNY", Offer: offer}
+	}
+	gone := cny(26, 3000000, 3)
+	gone.GoneAt = day(27) // last seen on the 27th
+	got := r.DailyLows([]Point{
+		cny(26, 3389900, 1), // the cheap listing: never changes
+		cny(26, 5500000, 2),
+		gone,                // cheapest until it is no longer listed
+		cny(28, 5299900, 2), // the pricier listing changes on the 28th
+		cny(29, 3200000, 1), // the cheap one drops on the 29th
+		cny(29, 3500000, 1), // and rises again the same day
+	}, day(30))
+	want := []DayLow{
+		{"2026-11-26", 3000000},
+		{"2026-11-27", 3000000}, // listing 3 was still seen that day
+		{"2026-11-28", 3389900}, // not 52,999: listing 1 still costs 33,899
+		{"2026-11-29", 3200000}, // the day's lowest, before it rose again
+		{"2026-11-30", 3500000},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("day %d: got %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	if r.DailyLows(nil, day(30)) != nil {
+		t.Fatal("no points: no days")
+	}
+	// Every listing gone: the last low stays, rather than a gap in the line.
+	only := cny(26, 100, 1)
+	only.GoneAt = day(26)
+	if got := r.DailyLows([]Point{only}, day(28)); len(got) != 3 || got[2].CNY != 100 {
+		t.Fatalf("all gone: %+v", got)
 	}
 }
 

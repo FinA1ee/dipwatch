@@ -182,3 +182,69 @@ func TestPinningAListing(t *testing.T) {
 	}
 	_ = cheap
 }
+
+// A tracker's line is the lowest price in effect each day: a listing whose
+// price last changed before tracking started still counts, and a listing the
+// store no longer returns stops counting after the day it was last seen.
+func TestHistoryCarriesUnchangedListings(t *testing.T) {
+	ctx, pool := setup(t)
+	s := &Service{DB: pool}
+	id := fmt.Sprintf("hist-%d", time.Now().UnixNano())
+	v := guard.Viewer{UserID: id, Email: id + "@example.test", Admin: true}
+	t.Cleanup(func() { _ = store.New(pool).DeleteUser(context.Background(), id) })
+	q := store.New(pool)
+	product := products(t, ctx, q, 1)[0]
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	// History is drawn in CNY from stored rates; a fresh database has none.
+	exec(`INSERT INTO app.fx_rates (date, base, rates) SELECT current_date, 'CNY', '{"USD": 0.14}'
+	      WHERE NOT EXISTS (SELECT 1 FROM app.fx_rates WHERE base = 'CNY')`)
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	offer := func(ext string, price int64) int64 {
+		oid, err := q.UpsertOffer(ctx, store.UpsertOfferParams{
+			ProductID: product, SourceID: "smzdm", ExternalID: ext + id, Url: "https://example.test/" + ext, TitleOriginal: ext,
+			PriceMinor: price, Currency: "CNY", Condition: "new", Availability: "in_stock", SellerType: "unknown",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return oid
+	}
+	cheap := offer("cheap", 1_000_000)
+	pricey := offer("pricey", 1_900_000)
+	gone := offer("gone", 500_000)
+	// The latest refresh saw cheap and pricey; gone was last seen two days ago.
+	exec(`UPDATE app.offers SET last_seen_at = $2 WHERE id = ANY($1)`, []int64{cheap, pricey}, today.Add(time.Second))
+	exec(`UPDATE app.offers SET last_seen_at = $2 WHERE id = $1`, gone, today.AddDate(0, 0, -2).Add(2*time.Hour))
+	point := func(offer, price int64, at time.Time) {
+		exec(`INSERT INTO app.price_points (offer_id, observed_at, price_minor, currency) VALUES ($1, $2, $3, 'CNY')`, offer, at, price)
+	}
+	point(cheap, 1_000_000, today.AddDate(0, 0, -10)) // unchanged since before tracking started
+	point(pricey, 2_000_000, today.AddDate(0, 0, -10))
+	point(gone, 500_000, today.AddDate(0, 0, -2).Add(time.Hour))
+	point(pricey, 1_900_000, today.Add(time.Second)) // changed today
+
+	if _, err := s.Save(ctx, v, product, "", anyStock, []string{"smzdm"}, nil, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	exec(`UPDATE app.watch_items SET created_at = $2 WHERE user_id = $1`, id, today.AddDate(0, 0, -3).Add(time.Hour))
+
+	items, err := s.List(ctx, v)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("list: %+v, %v", items, err)
+	}
+	want := []int64{1_000_000, 500_000, 1_000_000, 1_000_000}
+	got := items[0].History
+	if len(got) != len(want) || got[0].Day != today.AddDate(0, 0, -3).Format(time.DateOnly) {
+		t.Fatalf("history %+v, want %v from 3 days ago", got, want)
+	}
+	for i, w := range want {
+		if got[i].Price.Minor != w {
+			t.Fatalf("day %d (%s): %d, want %d; history %+v", i, got[i].Day, got[i].Price.Minor, w, got)
+		}
+	}
+}
