@@ -53,9 +53,13 @@ export async function getSettings(): Promise<AlertSettings> {
   return data;
 }
 
-export async function saveSettings(feishuWebhook: string, emailAlerts: boolean): Promise<AlertSettings> {
+export async function saveSettings(
+  feishuWebhook: string,
+  bark: string,
+  emailAlerts: boolean,
+): Promise<AlertSettings> {
   const { data, error, response } = await api.PUT("/me/settings", {
-    body: { feishu_webhook: feishuWebhook, email_alerts: emailAlerts },
+    body: { feishu_webhook: feishuWebhook, bark, email_alerts: emailAlerts },
   });
   if (!data) fail(response, error);
   return data;

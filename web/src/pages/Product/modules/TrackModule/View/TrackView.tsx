@@ -10,7 +10,7 @@ import { ANY_VARIANT } from "@/utils/variants";
 import { useListing } from "../../OffersModule/Model/useListing";
 import { useProductPage } from "../../OffersModule/Model/useProductPage";
 import { useVariant } from "../../OffersModule/Model/useVariant";
-import { AlertChannel } from "../Component/AlertChannel";
+import { AlertChannel, channelNames } from "../Component/AlertChannel";
 
 const CHECK_HOURS = [1, 2, 4, 6, 12, 24];
 
@@ -55,7 +55,9 @@ export function TrackView() {
         id="track"
         className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-[14px] bg-ink px-[22px] py-[18px] text-white"
       >
-        <p className="min-w-60 flex-1">Get a Feishu message when the price drops below a price you choose.</p>
+        <p className="min-w-60 flex-1">
+          Get a Feishu message or iPhone push when the price drops below a price you choose.
+        </p>
         <Link
           to={`/signin?next=${encodeURIComponent(`/p/${productId}${listing ? `?listing=${listing}` : ""}`)}`}
           className="rounded-[10px] bg-white px-[18px] py-2.5 font-semibold text-ink hover:bg-paper"
@@ -99,7 +101,7 @@ export function TrackView() {
     : alerts.test.error
       ? { ok: false, text: alerts.test.error.message }
       : alerts.test.isSuccess
-        ? { ok: true, text: "Sent. Check your Feishu group." }
+        ? { ok: true, text: "Sent. Check your Feishu group or iPhone." }
         : null;
   const what = listing ? "this listing" : size ? `the ${size} price` : "the price";
 
@@ -149,10 +151,17 @@ export function TrackView() {
       {alerts.settings && (
         <AlertChannel
           webhook={alerts.settings.feishu_webhook}
+          bark={alerts.settings.bark_key !== ""}
           saving={alerts.save.isPending}
           testing={alerts.test.isPending}
           message={channelMessage}
-          onSave={(feishu) => alerts.save.mutate({ feishu, email: alerts.settings?.email_alerts ?? true })}
+          onSave={(feishu) =>
+            alerts.save.mutate({
+              feishu,
+              bark: alerts.settings?.bark_key ?? "",
+              email: alerts.settings?.email_alerts ?? true,
+            })
+          }
           onTest={() => alerts.test.mutate()}
         />
       )}
@@ -174,8 +183,8 @@ export function TrackView() {
         {t.save.isSuccess && (
           <span className="text-drop">
             Saved.
-            {alerts.settings?.feishu_webhook
-              ? " Alerts will go to your Feishu group."
+            {alerts.settings?.feishu_webhook || alerts.settings?.bark_key
+              ? ` Alerts will go to ${channelNames(alerts.settings.feishu_webhook, alerts.settings.bark_key !== "")}.`
               : " Add a webhook above to get alerts."}
           </span>
         )}

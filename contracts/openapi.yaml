@@ -55,6 +55,7 @@ components:
             - browse
             - match
             - intent
+            - notify
           type: string
         model:
           type: string
@@ -677,6 +678,10 @@ components:
           format: uri
           readOnly: true
           type: string
+        bark:
+          description: The address the Bark iPhone app shows (https://api.day.app/<key>/) or its key; empty turns Bark alerts off
+          maxLength: 500
+          type: string
         email_alerts:
           type: boolean
         feishu_webhook:
@@ -685,6 +690,7 @@ components:
           type: string
       required:
         - feishu_webhook
+        - bark
         - email_alerts
       type: object
     SaveTrackedInputBody:
@@ -771,6 +777,9 @@ components:
           format: uri
           readOnly: true
           type: string
+        bark_key:
+          description: "Bark device key for iPhone pushes; empty: no Bark alerts"
+          type: string
         email:
           type: string
         email_alerts:
@@ -783,6 +792,7 @@ components:
           type: string
       required:
         - feishu_webhook
+        - bark_key
         - email_alerts
         - email_available
         - email
@@ -889,6 +899,7 @@ components:
             - browse
             - match
             - intent
+            - notify
           type: string
       required:
         - kind
@@ -1007,6 +1018,7 @@ components:
             - browse
             - match
             - intent
+            - notify
           type: string
         model:
           type: string
@@ -1301,6 +1313,7 @@ paths:
               - browse
               - match
               - intent
+              - notify
               - ""
             type: string
         - explode: false
@@ -1538,7 +1551,7 @@ paths:
         - Tracking
   /me/settings/test:
     post:
-      operationId: test-feishu
+      operationId: test-channels
       responses:
         "204":
           description: No Content
@@ -1566,7 +1579,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Bad Gateway
-      summary: Send a test message to my Feishu webhook
+      summary: Send a test message to my Feishu webhook and Bark
       tags:
         - Tracking
   /me/tracked:

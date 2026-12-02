@@ -141,6 +141,7 @@ type AppUser struct {
 	CreatedAt     pgtype.Timestamptz
 	FeishuWebhook string
 	EmailAlerts   bool
+	BarkKey       string
 }
 
 type AppWatchItem struct {

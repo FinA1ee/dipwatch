@@ -7,7 +7,8 @@ export function useAlertSettings() {
   const client = useQueryClient();
   const query = useQuery({ queryKey: KEY, queryFn: getSettings, retry: false });
   const save = useMutation({
-    mutationFn: (v: { feishu: string; email: boolean }) => saveSettings(v.feishu, v.email),
+    mutationFn: (v: { feishu: string; bark: string; email: boolean }) =>
+      saveSettings(v.feishu, v.bark, v.email),
     onSuccess: (data) => client.setQueryData(KEY, data),
   });
   const test = useMutation({ mutationFn: sendTestMessage });

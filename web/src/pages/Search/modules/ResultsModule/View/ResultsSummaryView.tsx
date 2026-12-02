@@ -32,7 +32,7 @@ export function ResultsSummaryView() {
         </h1>
         <p className="mt-2 max-w-xl text-muted">
           Name a product, pick a store in China or Japan, and see every offer on one price line. Track it to
-          get a Feishu message when the price drops.
+          get a Feishu message or iPhone push when the price drops.
         </p>
       </div>
     );

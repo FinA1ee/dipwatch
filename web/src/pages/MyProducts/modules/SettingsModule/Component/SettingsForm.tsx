@@ -1,5 +1,6 @@
 type Props = {
   webhook: string;
+  bark: string;
   email: boolean;
   emailAvailable: boolean;
   address: string;
@@ -8,6 +9,7 @@ type Props = {
   canTest: boolean;
   message: { ok: boolean; text: string } | null;
   onWebhook: (v: string) => void;
+  onBark: (v: string) => void;
   onEmail: (v: boolean) => void;
   onSave: () => void;
   onTest: () => void;
@@ -35,6 +37,19 @@ export function SettingsForm(p: Props) {
         <span className="block text-muted">
           In a Feishu group: Settings → Bots → Add bot → Custom bot, then copy its webhook address. Leave
           empty to turn Feishu alerts off.
+        </span>
+      </label>
+      <label className="block space-y-1">
+        <span className="font-medium">iPhone push (Bark)</span>
+        <input
+          value={p.bark}
+          onChange={(e) => p.onBark(e.target.value)}
+          placeholder="https://api.day.app/yourkey/"
+          className="block w-full rounded border border-rule px-2 py-1 font-mono"
+        />
+        <span className="block text-muted">
+          Install the free Bark app from the App Store, open it and copy the address it shows. Tapping an
+          alert opens the listing. Leave empty to turn Bark alerts off.
         </span>
       </label>
       <label className="flex items-center gap-2">

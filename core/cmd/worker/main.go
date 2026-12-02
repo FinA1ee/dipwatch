@@ -100,7 +100,7 @@ func adapters(pool *pgxpool.Pool) (jobs.Adapters, *matcher.Matcher) {
 }
 
 // loadMailer returns the SMTP mailer for email alerts, or nil when SMTP_URL is
-// not set: alerts then go to Feishu only.
+// not set: alerts then go to Feishu and Bark only.
 func loadMailer() (*notify.Mailer, error) {
 	smtpURL := os.Getenv("SMTP_URL")
 	if smtpURL == "" {
@@ -146,7 +146,11 @@ func run() error {
 		Alerts:   checker,
 		Spend:    breaker,
 	})
-	river.AddWorker(workers, &jobs.NotifyWorker{DB: pool, Mailer: mailer, PublicURL: os.Getenv("PUBLIC_URL")})
+	notifier := &jobs.NotifyWorker{DB: pool, Mailer: mailer, PublicURL: os.Getenv("PUBLIC_URL"), Spend: breaker}
+	if listingMatcher != nil {
+		notifier.Writer = &alerts.Writer{Model: listingMatcher.Model} // the same model words alert messages
+	}
+	river.AddWorker(workers, notifier)
 	river.AddWorker(workers, &jobs.ScheduleWorker{DB: pool, Spend: breaker, Limits: &limits.Store{DB: pool}})
 	river.AddWorker(workers, &jobs.SimulateDropWorker{DB: pool, Alerts: checker})
 	river.AddWorker(workers, &jobs.CheckTrackerWorker{DB: pool, Alerts: checker})

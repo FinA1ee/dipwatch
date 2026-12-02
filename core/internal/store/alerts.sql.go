@@ -15,7 +15,7 @@ const getAlertToSend = `-- name: GetAlertToSend :one
 SELECT a.id, a.rule, a.channel, a.status, a.previous_cny_minor, a.current_cny_minor,
        o.title_en, o.title_original, o.url, o.price_minor, o.currency,
        s.name AS source_name, p.id AS product_id, p.canonical_name,
-       u.email, u.feishu_webhook
+       u.email, u.feishu_webhook, u.bark_key
 FROM app.alerts a
 JOIN app.watch_items w ON w.id = a.watch_item_id
 JOIN app.users u ON u.id = w.user_id
@@ -42,6 +42,7 @@ type GetAlertToSendRow struct {
 	CanonicalName    string
 	Email            string
 	FeishuWebhook    string
+	BarkKey          string
 }
 
 func (q *Queries) GetAlertToSend(ctx context.Context, id int64) (GetAlertToSendRow, error) {
@@ -64,6 +65,7 @@ func (q *Queries) GetAlertToSend(ctx context.Context, id int64) (GetAlertToSendR
 		&i.CanonicalName,
 		&i.Email,
 		&i.FeishuWebhook,
+		&i.BarkKey,
 	)
 	return i, err
 }

@@ -53,3 +53,24 @@ func TestFormat(t *testing.T) {
 		}
 	}
 }
+
+func TestPretty(t *testing.T) {
+	cases := []struct {
+		minor    int64
+		currency string
+		want     string
+	}{
+		{3389900, "CNY", "¥33,899"},
+		{146950, "CNY", "¥1,469.50"},
+		{99, "CNY", "¥0.99"},
+		{149900, "USD", "$1,499"},
+		{51871, "JPY", "51,871 JPY"},
+		{123456789, "EUR", "1,234,567.89 EUR"},
+		{-50000, "CNY", "-¥500"},
+	}
+	for _, c := range cases {
+		if got := Pretty(c.minor, c.currency); got != c.want {
+			t.Errorf("Pretty(%d, %s) = %q, want %q", c.minor, c.currency, got, c.want)
+		}
+	}
+}

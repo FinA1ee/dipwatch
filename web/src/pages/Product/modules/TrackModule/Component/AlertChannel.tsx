@@ -1,7 +1,9 @@
 import { useState } from "react";
+import { Link } from "react-router";
 
 type Props = {
   webhook: string; // "" when none is saved
+  bark: boolean; // a Bark key is saved
   saving: boolean;
   testing: boolean;
   message: { ok: boolean; text: string } | null;
@@ -13,13 +15,13 @@ type Props = {
  * Where alerts go, on the track form itself: without a saved Feishu webhook a
  * tracker would send nothing, so the field is shown right here.
  */
-export function AlertChannel({ webhook, saving, testing, message, onSave, onTest }: Props) {
+export function AlertChannel({ webhook, bark, saving, testing, message, onSave, onTest }: Props) {
   const [draft, setDraft] = useState("");
   return (
     <div className="space-y-2 rounded-[10px] bg-paper p-3 text-sm">
-      {webhook ? (
+      {webhook || bark ? (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span>Alerts go to your Feishu group.</span>
+          <span>Alerts go to {channelNames(webhook, bark)}.</span>
           <button
             type="button"
             onClick={onTest}
@@ -54,9 +56,21 @@ export function AlertChannel({ webhook, saving, testing, message, onSave, onTest
               Save webhook
             </button>
           </div>
+          <p className="text-muted">
+            On an iPhone? Use the Bark app instead, in{" "}
+            <Link to="/me" className="font-medium text-ink underline">
+              alert settings
+            </Link>
+            .
+          </p>
         </>
       )}
       {message && <p className={message.ok ? "text-drop" : "text-rose-700"}>{message.text}</p>}
     </div>
   );
+}
+
+export function channelNames(webhook: string, bark: boolean): string {
+  if (webhook && bark) return "your Feishu group and iPhone";
+  return webhook ? "your Feishu group" : "your iPhone";
 }
