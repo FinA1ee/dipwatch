@@ -61,19 +61,32 @@ WHERE o.product_id = @product_id
 ORDER BY o.id;
 
 -- name: ListProductPricePoints :many
--- Price history for the product page: every price point of offers of one
--- variant that the matcher did not reject and whose price the store confirms,
--- since a start time. Converted and reduced per day in Go.
-SELECT pp.observed_at, pp.price_minor, pp.currency
+-- Price history for charts: the price points of offers of one variant that
+-- the matcher did not reject and whose price the store confirms, from a start
+-- time. A price is recorded only when it changes, so each offer's last point
+-- before the start comes too, dated at the start: the price it had then.
+-- gone_at is when the offer was last seen, when its store's latest refresh no
+-- longer returned it (a refresh saves all its offers in one transaction, so
+-- they share one last_seen_at). Reduced per day in Go (fx.DailyLows).
+SELECT GREATEST(pp.observed_at, @since::timestamptz)::timestamptz AS observed_at,
+       pp.price_minor, pp.currency, pp.offer_id,
+       (CASE WHEN o.last_seen_at < latest.seen THEN o.last_seen_at END)::timestamptz AS gone_at
 FROM app.price_points pp
 JOIN app.offers o ON o.id = pp.offer_id
+JOIN LATERAL (
+    SELECT max(o2.last_seen_at) AS seen FROM app.offers o2
+    WHERE o2.product_id = o.product_id AND o2.source_id = o.source_id
+) latest ON true
 WHERE o.product_id = @product_id
   AND o.is_product IS NOT FALSE
   AND NOT o.price_unconfirmed
   AND (@variant::text = '' OR o.variant = @variant)
   AND (cardinality(@source_ids::text[]) = 0 OR o.source_id = ANY(@source_ids::text[]))
-  AND pp.observed_at >= @since
-ORDER BY pp.observed_at;
+  AND (pp.observed_at >= @since::timestamptz OR pp.id = (
+      SELECT p2.id FROM app.price_points p2
+      WHERE p2.offer_id = pp.offer_id AND p2.observed_at < @since::timestamptz
+      ORDER BY p2.observed_at DESC, p2.id DESC LIMIT 1))
+ORDER BY 1, pp.id;
 
 -- name: SetOfferPrice :exec
 -- Used only by the simulated price drop (admin test of alert delivery).
@@ -86,9 +99,20 @@ FROM app.offers
 WHERE id = @id AND product_id = @product_id;
 
 -- name: ListOfferPricePoints :many
--- Price history of one listing of the product (a pinned offer), since a start time.
-SELECT pp.observed_at, pp.price_minor, pp.currency
+-- Price history of one listing of the product (a pinned offer): as
+-- ListProductPricePoints, for one offer.
+SELECT GREATEST(pp.observed_at, @since::timestamptz)::timestamptz AS observed_at,
+       pp.price_minor, pp.currency, pp.offer_id,
+       (CASE WHEN o.last_seen_at < latest.seen THEN o.last_seen_at END)::timestamptz AS gone_at
 FROM app.price_points pp
 JOIN app.offers o ON o.id = pp.offer_id
-WHERE pp.offer_id = @offer_id AND o.product_id = @product_id AND pp.observed_at >= @since
-ORDER BY pp.observed_at;
+JOIN LATERAL (
+    SELECT max(o2.last_seen_at) AS seen FROM app.offers o2
+    WHERE o2.product_id = o.product_id AND o2.source_id = o.source_id
+) latest ON true
+WHERE pp.offer_id = @offer_id AND o.product_id = @product_id
+  AND (pp.observed_at >= @since::timestamptz OR pp.id = (
+      SELECT p2.id FROM app.price_points p2
+      WHERE p2.offer_id = pp.offer_id AND p2.observed_at < @since::timestamptz
+      ORDER BY p2.observed_at DESC, p2.id DESC LIMIT 1))
+ORDER BY 1, pp.id;

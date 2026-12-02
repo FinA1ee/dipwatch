@@ -80,15 +80,14 @@ func (s *Service) Product(ctx context.Context, productID int64, currency string,
 	return page, nil
 }
 
-// dailyLows reduces price points to the lowest price per UTC day, converted to
-// currency, with days without a change filled up to until (see fx.DailyLows
-// and fx.FillDays).
+// dailyLows reduces price points to the lowest price per UTC day up to until,
+// converted to currency (see fx.DailyLows).
 func dailyLows(points []store.ListProductPricePointsRow, rates fx.Rates, currency string, until time.Time) []DayLow {
 	in := make([]fx.Point, len(points))
 	for i, p := range points {
-		in[i] = fx.Point{At: p.ObservedAt.Time, Minor: p.PriceMinor, Currency: p.Currency}
+		in[i] = fx.Point{At: p.ObservedAt.Time, Minor: p.PriceMinor, Currency: p.Currency, Offer: p.OfferID, GoneAt: p.GoneAt.Time}
 	}
-	lows := fx.FillDays(rates.DailyLows(in), until)
+	lows := rates.DailyLows(in, until)
 	out := make([]DayLow, 0, len(lows))
 	for _, d := range lows {
 		if converted, err := rates.FromCNYMinor(d.CNY, currency); err == nil {

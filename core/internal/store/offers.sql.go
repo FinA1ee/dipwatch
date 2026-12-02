@@ -97,28 +97,41 @@ func (q *Queries) InsertPricePointIfChanged(ctx context.Context, arg InsertPrice
 }
 
 const listOfferPricePoints = `-- name: ListOfferPricePoints :many
-SELECT pp.observed_at, pp.price_minor, pp.currency
+SELECT GREATEST(pp.observed_at, $1::timestamptz)::timestamptz AS observed_at,
+       pp.price_minor, pp.currency, pp.offer_id,
+       (CASE WHEN o.last_seen_at < latest.seen THEN o.last_seen_at END)::timestamptz AS gone_at
 FROM app.price_points pp
 JOIN app.offers o ON o.id = pp.offer_id
-WHERE pp.offer_id = $1 AND o.product_id = $2 AND pp.observed_at >= $3
-ORDER BY pp.observed_at
+JOIN LATERAL (
+    SELECT max(o2.last_seen_at) AS seen FROM app.offers o2
+    WHERE o2.product_id = o.product_id AND o2.source_id = o.source_id
+) latest ON true
+WHERE pp.offer_id = $2 AND o.product_id = $3
+  AND (pp.observed_at >= $1::timestamptz OR pp.id = (
+      SELECT p2.id FROM app.price_points p2
+      WHERE p2.offer_id = pp.offer_id AND p2.observed_at < $1::timestamptz
+      ORDER BY p2.observed_at DESC, p2.id DESC LIMIT 1))
+ORDER BY 1, pp.id
 `
 
 type ListOfferPricePointsParams struct {
+	Since     pgtype.Timestamptz
 	OfferID   int64
 	ProductID int64
-	Since     pgtype.Timestamptz
 }
 
 type ListOfferPricePointsRow struct {
 	ObservedAt pgtype.Timestamptz
 	PriceMinor int64
 	Currency   string
+	OfferID    int64
+	GoneAt     pgtype.Timestamptz
 }
 
-// Price history of one listing of the product (a pinned offer), since a start time.
+// Price history of one listing of the product (a pinned offer): as
+// ListProductPricePoints, for one offer.
 func (q *Queries) ListOfferPricePoints(ctx context.Context, arg ListOfferPricePointsParams) ([]ListOfferPricePointsRow, error) {
-	rows, err := q.db.Query(ctx, listOfferPricePoints, arg.OfferID, arg.ProductID, arg.Since)
+	rows, err := q.db.Query(ctx, listOfferPricePoints, arg.Since, arg.OfferID, arg.ProductID)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +139,13 @@ func (q *Queries) ListOfferPricePoints(ctx context.Context, arg ListOfferPricePo
 	var items []ListOfferPricePointsRow
 	for rows.Next() {
 		var i ListOfferPricePointsRow
-		if err := rows.Scan(&i.ObservedAt, &i.PriceMinor, &i.Currency); err != nil {
+		if err := rows.Scan(
+			&i.ObservedAt,
+			&i.PriceMinor,
+			&i.Currency,
+			&i.OfferID,
+			&i.GoneAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -183,40 +202,55 @@ func (q *Queries) ListOffersByProduct(ctx context.Context, productID int64) ([]A
 }
 
 const listProductPricePoints = `-- name: ListProductPricePoints :many
-SELECT pp.observed_at, pp.price_minor, pp.currency
+SELECT GREATEST(pp.observed_at, $1::timestamptz)::timestamptz AS observed_at,
+       pp.price_minor, pp.currency, pp.offer_id,
+       (CASE WHEN o.last_seen_at < latest.seen THEN o.last_seen_at END)::timestamptz AS gone_at
 FROM app.price_points pp
 JOIN app.offers o ON o.id = pp.offer_id
-WHERE o.product_id = $1
+JOIN LATERAL (
+    SELECT max(o2.last_seen_at) AS seen FROM app.offers o2
+    WHERE o2.product_id = o.product_id AND o2.source_id = o.source_id
+) latest ON true
+WHERE o.product_id = $2
   AND o.is_product IS NOT FALSE
   AND NOT o.price_unconfirmed
-  AND ($2::text = '' OR o.variant = $2)
-  AND (cardinality($3::text[]) = 0 OR o.source_id = ANY($3::text[]))
-  AND pp.observed_at >= $4
-ORDER BY pp.observed_at
+  AND ($3::text = '' OR o.variant = $3)
+  AND (cardinality($4::text[]) = 0 OR o.source_id = ANY($4::text[]))
+  AND (pp.observed_at >= $1::timestamptz OR pp.id = (
+      SELECT p2.id FROM app.price_points p2
+      WHERE p2.offer_id = pp.offer_id AND p2.observed_at < $1::timestamptz
+      ORDER BY p2.observed_at DESC, p2.id DESC LIMIT 1))
+ORDER BY 1, pp.id
 `
 
 type ListProductPricePointsParams struct {
+	Since     pgtype.Timestamptz
 	ProductID int64
 	Variant   string
 	SourceIds []string
-	Since     pgtype.Timestamptz
 }
 
 type ListProductPricePointsRow struct {
 	ObservedAt pgtype.Timestamptz
 	PriceMinor int64
 	Currency   string
+	OfferID    int64
+	GoneAt     pgtype.Timestamptz
 }
 
-// Price history for the product page: every price point of offers of one
-// variant that the matcher did not reject and whose price the store confirms,
-// since a start time. Converted and reduced per day in Go.
+// Price history for charts: the price points of offers of one variant that
+// the matcher did not reject and whose price the store confirms, from a start
+// time. A price is recorded only when it changes, so each offer's last point
+// before the start comes too, dated at the start: the price it had then.
+// gone_at is when the offer was last seen, when its store's latest refresh no
+// longer returned it (a refresh saves all its offers in one transaction, so
+// they share one last_seen_at). Reduced per day in Go (fx.DailyLows).
 func (q *Queries) ListProductPricePoints(ctx context.Context, arg ListProductPricePointsParams) ([]ListProductPricePointsRow, error) {
 	rows, err := q.db.Query(ctx, listProductPricePoints,
+		arg.Since,
 		arg.ProductID,
 		arg.Variant,
 		arg.SourceIds,
-		arg.Since,
 	)
 	if err != nil {
 		return nil, err
@@ -225,7 +259,13 @@ func (q *Queries) ListProductPricePoints(ctx context.Context, arg ListProductPri
 	var items []ListProductPricePointsRow
 	for rows.Next() {
 		var i ListProductPricePointsRow
-		if err := rows.Scan(&i.ObservedAt, &i.PriceMinor, &i.Currency); err != nil {
+		if err := rows.Scan(
+			&i.ObservedAt,
+			&i.PriceMinor,
+			&i.Currency,
+			&i.OfferID,
+			&i.GoneAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
