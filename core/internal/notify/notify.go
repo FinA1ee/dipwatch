@@ -1,5 +1,5 @@
-// Package notify delivers alerts: Feishu or Lark bot webhooks (spec T6) and
-// email over SMTP when it is configured.
+// Package notify delivers alerts: Feishu or Lark bot webhooks (spec T6), Bark
+// pushes to iPhones, and email over SMTP when it is configured.
 package notify
 
 import (
@@ -16,6 +16,7 @@ import (
 	"net/mail"
 	"net/smtp"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -63,26 +64,103 @@ func (f Feishu) Send(ctx context.Context, webhook, text string) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	client := f.Client
-	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second}
-	}
-	// Never follow a redirect: it could lead away from the allowed hosts.
-	noRedirect := *client
-	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	res, err := noRedirect.Do(req)
+	res, err := post(f.Client, req)
 	if err != nil {
 		return fmt.Errorf("feishu: %w", err)
 	}
-	defer func() { _ = res.Body.Close() }()
-	raw, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
 	var answer struct {
 		Code int    `json:"code"`
 		Msg  string `json:"msg"`
 	}
-	_ = json.Unmarshal(raw, &answer)
-	if res.StatusCode != http.StatusOK || answer.Code != 0 {
-		return &SendError{Status: res.StatusCode, Code: answer.Code, Msg: answer.Msg}
+	_ = json.Unmarshal(res.body, &answer)
+	if res.status != http.StatusOK || answer.Code != 0 {
+		return &SendError{Status: res.status, Code: answer.Code, Msg: answer.Msg}
+	}
+	return nil
+}
+
+type response struct {
+	status int
+	body   []byte
+}
+
+// post sends req without following redirects, which could lead away from the
+// allowed hosts, and reads at most 4 KB of the answer.
+func post(client *http.Client, req *http.Request) (response, error) {
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Second}
+	}
+	noRedirect := *client
+	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	res, err := noRedirect.Do(req)
+	if err != nil {
+		return response{}, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	raw, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
+	return response{status: res.StatusCode, body: raw}, nil
+}
+
+// BarkURL is the public Bark server. Only it is called, so a saved key can
+// never send requests anywhere else.
+const BarkURL = "https://api.day.app"
+
+// ErrBarkKey means the text is neither a Bark key nor a Bark push URL.
+var ErrBarkKey = errors.New("paste the address the Bark app shows, like https://api.day.app/yourkey/")
+
+var barkKey = regexp.MustCompile(`^[A-Za-z0-9]{8,64}$`)
+
+// ParseBarkKey takes what the Bark app shows, https://api.day.app/<key>/…, or
+// the bare key, and returns the key.
+func ParseBarkKey(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if strings.Contains(raw, "/") {
+		u, err := url.Parse(raw)
+		if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" || strings.ToLower(u.Hostname()) != "api.day.app" {
+			return "", ErrBarkKey
+		}
+		raw, _, _ = strings.Cut(strings.TrimPrefix(u.Path, "/"), "/")
+	}
+	if !barkKey.MatchString(raw) {
+		return "", ErrBarkKey
+	}
+	return raw, nil
+}
+
+// Push is one Bark notification. Tapping it opens URL.
+type Push struct {
+	Title, Body, URL string
+}
+
+// Bark sends pushes through the Bark server to the member's iPhone.
+type Bark struct {
+	Client *http.Client // nil: a client with a 10 s timeout
+}
+
+// Send pushes one notification. Bark answers {"code":200} on success.
+func (b Bark) Send(ctx context.Context, key string, p Push) error {
+	if !barkKey.MatchString(key) {
+		return ErrBarkKey
+	}
+	body, _ := json.Marshal(map[string]string{
+		"device_key": key, "title": p.Title, "body": p.Body, "url": p.URL, "group": "dipwatch",
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, BarkURL+"/push", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	res, err := post(b.Client, req)
+	if err != nil {
+		return fmt.Errorf("bark: %w", err)
+	}
+	var answer struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(res.body, &answer)
+	if res.status != http.StatusOK || answer.Code != http.StatusOK {
+		return &SendError{Status: res.status, Code: answer.Code, Msg: answer.Message}
 	}
 	return nil
 }

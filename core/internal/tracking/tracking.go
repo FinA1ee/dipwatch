@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -35,7 +36,7 @@ var (
 	ErrNoteTooLong = fmt.Errorf("notes can be up to %d characters", MaxNoteRune)
 	ErrNotTracked  = errors.New("you are not tracking this product")
 	ErrNoProduct   = errors.New("no such product")
-	ErrNoWebhook   = errors.New("add a Feishu webhook first")
+	ErrNoWebhook   = errors.New("add a Feishu webhook or a Bark address first")
 	ErrStores      = errors.New("pick the store to track this product at")
 	ErrListing     = errors.New("that listing is not an offer for this product")
 )
@@ -97,6 +98,7 @@ type Listing struct {
 // Settings are a member's alert channels.
 type Settings struct {
 	FeishuWebhook  string `json:"feishu_webhook" doc:"Empty: no Feishu alerts"`
+	BarkKey        string `json:"bark_key" doc:"Bark device key for iPhone pushes; empty: no Bark alerts"`
 	EmailAlerts    bool   `json:"email_alerts"`
 	EmailAvailable bool   `json:"email_available" doc:"false while the site has no SMTP: email alerts are not sent yet"`
 	Email          string `json:"email"`
@@ -105,6 +107,7 @@ type Settings struct {
 type Service struct {
 	DB             *pgxpool.Pool
 	Feishu         notify.Feishu
+	Bark           notify.Bark
 	EmailAvailable bool
 	Limits         *limits.Store // nil: the defaults
 	// CheckNow queues a rule check on stored offers after a save, so a rule
@@ -400,11 +403,12 @@ func (s *Service) Settings(ctx context.Context, v guard.Viewer) (Settings, error
 	if err != nil {
 		return Settings{}, err
 	}
-	return Settings{FeishuWebhook: u.FeishuWebhook, EmailAlerts: u.EmailAlerts, EmailAvailable: s.EmailAvailable, Email: u.Email}, nil
+	return Settings{FeishuWebhook: u.FeishuWebhook, BarkKey: u.BarkKey, EmailAlerts: u.EmailAlerts, EmailAvailable: s.EmailAvailable, Email: u.Email}, nil
 }
 
 // SaveSettings stores the channels; a webhook must pass the host check (T6).
-func (s *Service) SaveSettings(ctx context.Context, v guard.Viewer, feishu string, email bool) (Settings, error) {
+// bark is the address the Bark app shows, or its key; only the key is kept.
+func (s *Service) SaveSettings(ctx context.Context, v guard.Viewer, feishu, bark string, email bool) (Settings, error) {
 	q, err := s.member(ctx, v)
 	if err != nil {
 		return Settings{}, err
@@ -414,22 +418,40 @@ func (s *Service) SaveSettings(ctx context.Context, v guard.Viewer, feishu strin
 			return Settings{}, err
 		}
 	}
-	if err := q.SetUserChannels(ctx, store.SetUserChannelsParams{ID: v.UserID, FeishuWebhook: feishu, EmailAlerts: email}); err != nil {
+	barkKey := ""
+	if strings.TrimSpace(bark) != "" {
+		if barkKey, err = notify.ParseBarkKey(bark); err != nil {
+			return Settings{}, err
+		}
+	}
+	if err := q.SetUserChannels(ctx, store.SetUserChannelsParams{ID: v.UserID, FeishuWebhook: feishu, BarkKey: barkKey, EmailAlerts: email}); err != nil {
 		return Settings{}, err
 	}
 	return s.Settings(ctx, v)
 }
 
-// TestFeishu sends a test message to the member's saved webhook.
-func (s *Service) TestFeishu(ctx context.Context, v guard.Viewer) error {
+// TestChannels sends a test message to the member's saved Feishu webhook and
+// Bark key, stopping at the first that fails.
+func (s *Service) TestChannels(ctx context.Context, v guard.Viewer) error {
 	set, err := s.Settings(ctx, v)
 	if err != nil {
 		return err
 	}
-	if set.FeishuWebhook == "" {
+	if set.FeishuWebhook == "" && set.BarkKey == "" {
 		return ErrNoWebhook
 	}
-	return s.Feishu.Send(ctx, set.FeishuWebhook, "dipwatch: test message. Price alerts for your tracked products will arrive here.")
+	if set.FeishuWebhook != "" {
+		if err := s.Feishu.Send(ctx, set.FeishuWebhook, "dipwatch: test message. Price alerts for your tracked products will arrive here."); err != nil {
+			return fmt.Errorf("feishu: %w", err)
+		}
+	}
+	if set.BarkKey != "" {
+		push := notify.Push{Title: "dipwatch is connected", Body: "Price alerts for your tracked products will arrive here."}
+		if err := s.Bark.Send(ctx, set.BarkKey, push); err != nil {
+			return fmt.Errorf("bark: %w", err)
+		}
+	}
+	return nil
 }
 
 // lowestCNY is the cheapest comparable offer in CNY at the stores, of the

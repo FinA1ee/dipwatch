@@ -26,7 +26,7 @@ type MetricsInput struct {
 type MetricsOutput struct{ Body runs.Metrics }
 
 type RunsInput struct {
-	Kind          string `query:"kind" enum:"browse,match,intent,"`
+	Kind          string `query:"kind" enum:"browse,match,intent,notify,"`
 	SourceID      string `query:"source"`
 	Outcome       string `query:"outcome"`
 	PromptVersion string `query:"prompt_version"`

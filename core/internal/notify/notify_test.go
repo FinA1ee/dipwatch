@@ -3,6 +3,7 @@ package notify
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -51,6 +52,12 @@ func TestFeishuRefusesOtherHostsWithoutCalling(t *testing.T) {
 // error handling run for real.
 func feishuAt(t *testing.T, srv *httptest.Server) Feishu {
 	t.Helper()
+	return Feishu{Client: clientFor(t, srv)}
+}
+
+// clientFor dials srv whatever host a request names.
+func clientFor(t *testing.T, srv *httptest.Server) *http.Client {
+	t.Helper()
 	target, _ := url.Parse(srv.URL)
 	client := srv.Client()
 	transport := client.Transport.(*http.Transport).Clone()
@@ -60,7 +67,7 @@ func feishuAt(t *testing.T, srv *httptest.Server) Feishu {
 		return base(ctx, network, target.Host)
 	}
 	transport.TLSClientConfig.InsecureSkipVerify = true //nolint:gosec // test server certificate
-	return Feishu{Client: &http.Client{Transport: transport}}
+	return &http.Client{Transport: transport}
 }
 
 func TestFeishuSendsTextAndReportsErrors(t *testing.T) {
@@ -109,5 +116,61 @@ func TestNewMailerNeedsSMTPSAndSender(t *testing.T) {
 		if _, err := NewMailer(bad[0], bad[1]); err == nil {
 			t.Errorf("accepted %v", bad)
 		}
+	}
+}
+
+func TestParseBarkKey(t *testing.T) {
+	ok := map[string]string{
+		"https://api.day.app/examplexxkey0000/":             "examplexxkey0000",
+		"https://api.day.app/examplexxkey0000/这里改成你自己的推送内容": "examplexxkey0000",
+		"  examplexxkey0000 ": "examplexxkey0000",
+	}
+	for in, want := range ok {
+		if got, err := ParseBarkKey(in); err != nil || got != want {
+			t.Errorf("%q: got %q, %v", in, got, err)
+		}
+	}
+	bad := []string{
+		"http://api.day.app/examplexxkey0000/",       // not https
+		"https://bark.evil.example/examplexxkey0000", // another server
+		"https://api.day.app:8443/examplexxkey0000",  // other port
+		"https://api.day.app/",                       // no key
+		"short",
+		"key with spaces",
+	}
+	for _, in := range bad {
+		if _, err := ParseBarkKey(in); err == nil {
+			t.Errorf("%q accepted", in)
+		}
+	}
+}
+
+func TestBarkSendsPushAndReportsErrors(t *testing.T) {
+	var got map[string]string
+	var path string
+	code := 200
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.Host + r.URL.Path
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		_ = json.NewEncoder(w).Encode(map[string]any{"code": code, "message": "failed to get device token"})
+	}))
+	defer srv.Close()
+	b := Bark{Client: clientFor(t, srv)}
+	push := Push{Title: "RTX 5090 is cheaper", Body: "¥32,999 at JD", URL: "https://item.jd.com/1.html"}
+
+	if err := b.Send(context.Background(), "examplexxkey0000", push); err != nil {
+		t.Fatal(err)
+	}
+	if path != "api.day.app/push" || got["device_key"] != "examplexxkey0000" || got["title"] != push.Title ||
+		got["body"] != push.Body || got["url"] != push.URL || got["group"] != "dipwatch" {
+		t.Fatalf("request %s: %v", path, got)
+	}
+	code = 400
+	var sendErr *SendError
+	if err := b.Send(context.Background(), "examplexxkey0000", push); !errors.As(err, &sendErr) {
+		t.Fatalf("refusal not reported as SendError: %v", err)
+	}
+	if err := b.Send(context.Background(), "../../x", push); !errors.Is(err, ErrBarkKey) {
+		t.Fatalf("bad key sent: %v", err)
 	}
 }

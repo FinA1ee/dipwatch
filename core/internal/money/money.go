@@ -68,3 +68,35 @@ type Money struct {
 	Minor    int64  `json:"minor"`
 	Currency string `json:"currency" pattern:"^[A-Z]{3}$"`
 }
+
+// symbols are the currencies written with a sign in front by Pretty.
+var symbols = map[string]string{"CNY": "¥", "USD": "$"}
+
+// Pretty writes minor units for people: "¥33,899", "¥1,469.50", "$1,499",
+// "51,871 JPY". Cents are left out when they are zero.
+func Pretty(minor int64, currency string) string {
+	sign := ""
+	if minor < 0 {
+		sign, minor = "-", -minor
+	}
+	div := int64(1)
+	for range Exponent(currency) {
+		div *= 10
+	}
+	whole := strconv.FormatInt(minor/div, 10)
+	var b strings.Builder
+	for i, d := range whole {
+		if i > 0 && (len(whole)-i)%3 == 0 {
+			b.WriteByte(',')
+		}
+		b.WriteRune(d)
+	}
+	amount := b.String()
+	if cents := minor % div; cents != 0 {
+		amount += fmt.Sprintf(".%0*d", Exponent(currency), cents)
+	}
+	if s, ok := symbols[currency]; ok {
+		return sign + s + amount
+	}
+	return sign + amount + " " + currency
+}

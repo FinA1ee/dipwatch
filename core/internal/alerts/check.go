@@ -23,6 +23,7 @@ type Changes struct {
 // Channels a tracker's alerts go to.
 const (
 	ChannelFeishu = "feishu"
+	ChannelBark   = "bark"
 	ChannelEmail  = "email"
 )
 
@@ -104,7 +105,7 @@ func (c *Checker) Check(ctx context.Context, q *store.Queries, productID int64, 
 		}
 		tracked, haveTracked := cheapestWhere(true, func(offer) bool { return true })
 
-		channels := c.channels(w.FeishuWebhook, w.EmailAlerts)
+		channels := c.channels(w.FeishuWebhook, w.BarkKey, w.EmailAlerts)
 		for _, rule := range Parse(w.Rules) {
 			if len(channels) == 0 {
 				break
@@ -179,10 +180,13 @@ func Moved(from, to int64, percent int) bool {
 	return diff*100 >= from*int64(percent)
 }
 
-func (c *Checker) channels(feishu string, email bool) []string {
+func (c *Checker) channels(feishu, bark string, email bool) []string {
 	var out []string
 	if feishu != "" {
 		out = append(out, ChannelFeishu)
+	}
+	if bark != "" {
+		out = append(out, ChannelBark)
 	}
 	if email && c.EmailEnabled {
 		out = append(out, ChannelEmail)

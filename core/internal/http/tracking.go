@@ -20,8 +20,8 @@ type Tracker interface {
 	Save(ctx context.Context, v guard.Viewer, productID int64, note string, rules []alerts.Rule, stores []string, offerID *int64, variant string, checkEveryHours int) (tracking.Item, error)
 	Delete(ctx context.Context, v guard.Viewer, productID int64) error
 	Settings(ctx context.Context, v guard.Viewer) (tracking.Settings, error)
-	SaveSettings(ctx context.Context, v guard.Viewer, feishu string, email bool) (tracking.Settings, error)
-	TestFeishu(ctx context.Context, v guard.Viewer) error
+	SaveSettings(ctx context.Context, v guard.Viewer, feishu, bark string, email bool) (tracking.Settings, error)
+	TestChannels(ctx context.Context, v guard.Viewer) error
 }
 
 // Simulator queues a simulated price drop (admin test of alert delivery).
@@ -58,6 +58,7 @@ type SettingsOutput struct{ Body tracking.Settings }
 type SaveSettingsInput struct {
 	Body struct {
 		FeishuWebhook string `json:"feishu_webhook" maxLength:"500" doc:"Feishu or Lark bot webhook URL; empty turns Feishu alerts off"`
+		Bark          string `json:"bark" maxLength:"500" doc:"The address the Bark iPhone app shows (https://api.day.app/<key>/) or its key; empty turns Bark alerts off"`
 		EmailAlerts   bool   `json:"email_alerts"`
 	}
 }
@@ -127,7 +128,7 @@ func registerTracking(api huma.API, t Tracker, sim Simulator) {
 		OperationID: "save-settings", Method: http.MethodPut, Path: "/me/settings",
 		Summary: "Change my alert channels", Tags: tags, Errors: member,
 	}, func(ctx context.Context, in *SaveSettingsInput) (*SettingsOutput, error) {
-		s, err := t.SaveSettings(ctx, viewerFrom(ctx), in.Body.FeishuWebhook, in.Body.EmailAlerts)
+		s, err := t.SaveSettings(ctx, viewerFrom(ctx), in.Body.FeishuWebhook, in.Body.Bark, in.Body.EmailAlerts)
 		if err != nil {
 			return nil, trackingError(err)
 		}
@@ -135,11 +136,11 @@ func registerTracking(api huma.API, t Tracker, sim Simulator) {
 	})
 
 	huma.Register(api, huma.Operation{
-		OperationID: "test-feishu", Method: http.MethodPost, Path: "/me/settings/test",
-		Summary: "Send a test message to my Feishu webhook", Tags: tags, DefaultStatus: http.StatusNoContent,
+		OperationID: "test-channels", Method: http.MethodPost, Path: "/me/settings/test",
+		Summary: "Send a test message to my Feishu webhook and Bark", Tags: tags, DefaultStatus: http.StatusNoContent,
 		Errors: append(member, http.StatusBadGateway),
 	}, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
-		if err := t.TestFeishu(ctx, viewerFrom(ctx)); err != nil {
+		if err := t.TestChannels(ctx, viewerFrom(ctx)); err != nil {
 			return nil, trackingError(err)
 		}
 		return nil, nil
@@ -164,7 +165,7 @@ func trackingError(err error) error {
 		return huma.Error401Unauthorized(err.Error())
 	case errors.Is(err, tracking.ErrNoProduct), errors.Is(err, tracking.ErrNotTracked):
 		return huma.Error404NotFound(err.Error())
-	case errors.Is(err, tracking.ErrNoteTooLong), errors.Is(err, tracking.ErrNoWebhook), errors.Is(err, tracking.ErrStores), errors.Is(err, tracking.ErrListing), errors.Is(err, notify.ErrWebhookHost):
+	case errors.Is(err, tracking.ErrNoteTooLong), errors.Is(err, tracking.ErrNoWebhook), errors.Is(err, tracking.ErrStores), errors.Is(err, tracking.ErrListing), errors.Is(err, notify.ErrWebhookHost), errors.Is(err, notify.ErrBarkKey):
 		return huma.Error400BadRequest(err.Error())
 	case isRuleError(err):
 		return huma.Error400BadRequest(err.Error())
@@ -179,7 +180,7 @@ func trackingError(err error) error {
 	}
 	var sendErr *notify.SendError
 	if errors.As(err, &sendErr) {
-		return huma.Error502BadGateway("Feishu did not accept the message: " + sendErr.Error())
+		return huma.Error502BadGateway("The message was not accepted: " + err.Error())
 	}
 	return err
 }

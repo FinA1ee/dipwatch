@@ -115,14 +115,17 @@ func TestSettingsCheckTheWebhookHost(t *testing.T) {
 	v := guard.Viewer{UserID: id, Email: id + "@example.test"}
 	t.Cleanup(func() { _ = store.New(pool).DeleteUser(context.Background(), id) })
 
-	if _, err := s.SaveSettings(ctx, v, "https://evil.example/open-apis/bot/v2/hook/x", true); !errors.Is(err, notify.ErrWebhookHost) {
+	if _, err := s.SaveSettings(ctx, v, "https://evil.example/open-apis/bot/v2/hook/x", "", true); !errors.Is(err, notify.ErrWebhookHost) {
 		t.Fatalf("other host: %v (T6)", err)
 	}
-	if err := s.TestFeishu(ctx, v); !errors.Is(err, ErrNoWebhook) {
-		t.Fatalf("test without webhook: %v", err)
+	if _, err := s.SaveSettings(ctx, v, "", "https://bark.evil.example/examplexxkey0000/", true); !errors.Is(err, notify.ErrBarkKey) {
+		t.Fatalf("other Bark server: %v", err)
 	}
-	set, err := s.SaveSettings(ctx, v, "https://open.feishu.cn/open-apis/bot/v2/hook/abc", false)
-	if err != nil || set.FeishuWebhook == "" || set.EmailAlerts {
+	if err := s.TestChannels(ctx, v); !errors.Is(err, ErrNoWebhook) {
+		t.Fatalf("test without a channel: %v", err)
+	}
+	set, err := s.SaveSettings(ctx, v, "https://open.feishu.cn/open-apis/bot/v2/hook/abc", "https://api.day.app/examplexxkey0000/", false)
+	if err != nil || set.FeishuWebhook == "" || set.BarkKey != "examplexxkey0000" || set.EmailAlerts {
 		t.Fatalf("saved: %+v, %v", set, err)
 	}
 }

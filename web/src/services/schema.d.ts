@@ -177,8 +177,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Send a test message to my Feishu webhook */
-        post: operations["test-feishu"];
+        /** Send a test message to my Feishu webhook and Bark */
+        post: operations["test-channels"];
         delete?: never;
         options?: never;
         head?: never;
@@ -330,7 +330,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             /** @enum {string} */
-            kind: "browse" | "match" | "intent";
+            kind: "browse" | "match" | "intent" | "notify";
             model: string;
             /** Format: int64 */
             offers: number;
@@ -676,6 +676,8 @@ export interface components {
              * @example https://example.com/schemas/SaveSettingsInputBody.json
              */
             readonly $schema?: string;
+            /** @description The address the Bark iPhone app shows (https://api.day.app/<key>/) or its key; empty turns Bark alerts off */
+            bark: string;
             email_alerts: boolean;
             /** @description Feishu or Lark bot webhook URL; empty turns Feishu alerts off */
             feishu_webhook: string;
@@ -729,6 +731,8 @@ export interface components {
              * @example https://example.com/schemas/Settings.json
              */
             readonly $schema?: string;
+            /** @description Bark device key for iPhone pushes; empty: no Bark alerts */
+            bark_key: string;
             email: string;
             email_alerts: boolean;
             /** @description false while the site has no SMTP: email alerts are not sent yet */
@@ -788,7 +792,7 @@ export interface components {
             /** Format: date */
             day: string;
             /** @enum {string} */
-            kind: "browse" | "match" | "intent";
+            kind: "browse" | "match" | "intent" | "notify";
         };
         Status: {
             /**
@@ -855,7 +859,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             /** @enum {string} */
-            kind: "browse" | "match" | "intent";
+            kind: "browse" | "match" | "intent" | "notify";
             model: string;
             /** Format: int64 */
             offers: number;
@@ -1151,7 +1155,7 @@ export interface operations {
     "admin-runs": {
         parameters: {
             query?: {
-                kind?: "browse" | "match" | "intent" | "";
+                kind?: "browse" | "match" | "intent" | "notify" | "";
                 source?: string;
                 outcome?: string;
                 prompt_version?: string;
@@ -1444,7 +1448,7 @@ export interface operations {
             };
         };
     };
-    "test-feishu": {
+    "test-channels": {
         parameters: {
             query?: never;
             header?: never;

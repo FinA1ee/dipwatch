@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -54,8 +55,11 @@ type NotifyWorker struct {
 	river.WorkerDefaults[NotifyArgs]
 	DB        *pgxpool.Pool
 	Feishu    notify.Feishu
+	Bark      notify.Bark
 	Mailer    *notify.Mailer // nil when SMTP is not configured
 	PublicURL string         // site address for links in messages
+	Writer    *alerts.Writer // nil: messages from the template only
+	Spend     spend.Meter    // nil: no daily budget; at 100% the template is used
 }
 
 func (w *NotifyWorker) Timeout(*river.Job[NotifyArgs]) time.Duration { return 30 * time.Second }
@@ -72,24 +76,29 @@ func (w *NotifyWorker) Work(ctx context.Context, job *river.Job[NotifyArgs]) err
 	if a.Status == "sent" {
 		return nil
 	}
-	subject, text := w.message(a)
+	m := w.message(ctx, a)
 	switch a.Channel {
 	case alerts.ChannelFeishu:
-		err = w.Feishu.Send(ctx, a.FeishuWebhook, subject+"\n"+text)
+		// Starts with "dipwatch" in lower case: Feishu bots often filter on that
+		// keyword, and the match is case-sensitive.
+		err = w.Feishu.Send(ctx, a.FeishuWebhook, "dipwatch: "+m.title+"\n"+m.body+"\n\n"+m.links())
+	case alerts.ChannelBark:
+		err = w.Bark.Send(ctx, a.BarkKey, notify.Push{Title: m.title, Body: m.body, URL: m.listing})
 	case alerts.ChannelEmail:
 		if w.Mailer == nil {
 			err = errors.New("email alerts need SMTP_URL and MAIL_FROM")
 		} else {
-			err = w.Mailer.Send(ctx, a.Email, subject, text)
+			err = w.Mailer.Send(ctx, a.Email, "dipwatch: "+m.title, m.body+"\n\n"+m.links())
 		}
 	default:
 		err = fmt.Errorf("unknown channel %q", a.Channel)
 	}
 	if err != nil {
-		// Feishu answered but refused the message (bad token, bot removed): a retry
-		// cannot succeed, so give up now. Network errors and timeouts are retried.
+		// The channel answered but refused the message (bad token, bot removed,
+		// unknown Bark key): a retry cannot succeed, so give up now. Network
+		// errors and timeouts are retried.
 		var refused *notify.SendError
-		permanent := errors.As(err, &refused) || errors.Is(err, notify.ErrWebhookHost)
+		permanent := errors.As(err, &refused) || errors.Is(err, notify.ErrWebhookHost) || errors.Is(err, notify.ErrBarkKey)
 		if permanent || job.Attempt >= job.MaxAttempts {
 			_ = q.MarkAlert(ctx, store.MarkAlertParams{ID: a.ID, Status: "failed"})
 		}
@@ -99,37 +108,86 @@ func (w *NotifyWorker) Work(ctx context.Context, job *river.Job[NotifyArgs]) err
 		}
 		return err
 	}
-	slog.InfoContext(ctx, "notify: sent", "alert", a.ID, "channel", a.Channel, "product", a.ProductID)
+	slog.InfoContext(ctx, "notify: sent", "alert", a.ID, "channel", a.Channel, "product", a.ProductID, "worded", m.worded)
 	return q.MarkAlert(ctx, store.MarkAlertParams{ID: a.ID, Status: "sent"})
 }
 
-func (w *NotifyWorker) message(a store.GetAlertToSendRow) (subject, text string) {
-	format := func(m alerts.Money) string { return money.Format(m.Minor, m.Currency) }
-	title := a.TitleEn
-	if title == "" {
-		title = a.TitleOriginal
+// message is one alert, ready for any channel.
+type message struct {
+	title, body string
+	listing     string // the listing's page at the store
+	page        string // the product's page on the site; "" without PUBLIC_URL
+	worded      bool   // written by the model rather than the template
+}
+
+func (m message) links() string {
+	if m.page == "" {
+		return m.listing
 	}
-	// Starts with "dipwatch" in lower case: Feishu bots often filter on that
-	// keyword, and the match is case-sensitive.
-	what := alerts.DescribeKey(a.Rule, format)
+	return m.listing + "\nAll offers and price history: " + m.page
+}
+
+// wordingTimeout leaves most of the job's 30 s for sending.
+const wordingTimeout = 12 * time.Second
+
+func (w *NotifyWorker) message(ctx context.Context, a store.GetAlertToSendRow) message {
+	listing := a.TitleEn
+	if listing == "" {
+		listing = a.TitleOriginal
+	}
+	price := money.Pretty(a.PriceMinor, a.Currency)
+	reason := alerts.DescribeKey(a.Rule, func(m alerts.Money) string { return money.Pretty(m.Minor, m.Currency) })
 	if a.PreviousCnyMinor != nil && a.CurrentCnyMinor != nil && *a.PreviousCnyMinor > 0 {
 		before, after := *a.PreviousCnyMinor, *a.CurrentCnyMinor
 		direction := "up"
 		if after < before {
 			direction = "down"
 		}
-		what = fmt.Sprintf("price %s %.1f%%, %s to %s", direction,
-			math.Abs(float64(after-before))*100/float64(before), money.Format(before, "CNY"), money.Format(after, "CNY"))
+		reason = fmt.Sprintf("price %s %.1f%%, from %s to %s", direction,
+			math.Abs(float64(after-before))*100/float64(before), money.Pretty(before, "CNY"), money.Pretty(after, "CNY"))
 	}
-	subject = fmt.Sprintf("dipwatch: %s, %s", a.CanonicalName, what)
-	lines := []string{
-		fmt.Sprintf("%s at %s: %s", money.Format(a.PriceMinor, a.Currency), a.SourceName, title),
-		a.Url,
+	m := message{
+		title:   fmt.Sprintf("%s: %s", a.CanonicalName, reason),
+		body:    fmt.Sprintf("%s at %s: %s", price, a.SourceName, listing),
+		listing: a.Url,
 	}
 	if w.PublicURL != "" {
-		lines = append(lines, fmt.Sprintf("All offers and price history: %s/p/%d", strings.TrimRight(w.PublicURL, "/"), a.ProductID))
+		m.page = fmt.Sprintf("%s/p/%d", strings.TrimRight(w.PublicURL, "/"), a.ProductID)
 	}
-	return subject, strings.Join(lines, "\n")
+	if w.Writer == nil || spend.LevelOf(ctx, w.Spend) == spend.StoredOnly {
+		return m
+	}
+	wctx, cancel := context.WithTimeout(ctx, wordingTimeout)
+	defer cancel()
+	start := time.Now()
+	worded, usage, err := w.Writer.Write(wctx, alerts.Facts{
+		Product: a.CanonicalName, Listing: listing, Store: a.SourceName, Price: price, Reason: reason,
+	})
+	w.recordWording(ctx, a.ProductID, usage, time.Since(start), err)
+	if err != nil {
+		slog.WarnContext(ctx, "notify: wording failed, using the template", "alert", a.ID, "err", err)
+		return m
+	}
+	m.title, m.body, m.worded = worded.Title, worded.Body, true
+	return m
+}
+
+func (w *NotifyWorker) recordWording(ctx context.Context, productID int64, u alerts.WordingUsage, took time.Duration, err error) {
+	outcome := "ok"
+	trace := map[string]any{"prompt_version": alerts.WordingPromptVersion}
+	if err != nil {
+		outcome = "error"
+		trace["error"] = err.Error()
+	}
+	raw, _ := json.Marshal(trace)
+	if _, rerr := store.New(w.DB).InsertAgentRun(ctx, store.InsertAgentRunParams{
+		Kind: "notify", ProductID: &productID, Model: w.Writer.Model.Name(), Steps: 1,
+		TokensIn: int32(min(u.TokensIn, 1<<31-1)), TokensOut: int32(min(u.TokensOut, 1<<31-1)), //nolint:gosec // bounded
+		CostCnyMicros: u.CostMicros, DurationMs: int32(min(took.Milliseconds(), 1<<31-1)), //nolint:gosec // bounded
+		Outcome: outcome, Trace: raw,
+	}); rerr != nil {
+		slog.WarnContext(ctx, "notify: recording wording run failed", "err", rerr)
+	}
 }
 
 // forget deletes what the privacy page says is kept for 30 days: search

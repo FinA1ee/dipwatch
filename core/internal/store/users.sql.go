@@ -20,7 +20,7 @@ func (q *Queries) DeleteUser(ctx context.Context, id string) error {
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, email, currency, created_at, feishu_webhook, email_alerts FROM app.users WHERE id = $1
+SELECT id, email, currency, created_at, feishu_webhook, email_alerts, bark_key FROM app.users WHERE id = $1
 `
 
 func (q *Queries) GetUser(ctx context.Context, id string) (AppUser, error) {
@@ -33,22 +33,29 @@ func (q *Queries) GetUser(ctx context.Context, id string) (AppUser, error) {
 		&i.CreatedAt,
 		&i.FeishuWebhook,
 		&i.EmailAlerts,
+		&i.BarkKey,
 	)
 	return i, err
 }
 
 const setUserChannels = `-- name: SetUserChannels :exec
-UPDATE app.users SET feishu_webhook = $1, email_alerts = $2 WHERE id = $3
+UPDATE app.users SET feishu_webhook = $1, bark_key = $2, email_alerts = $3 WHERE id = $4
 `
 
 type SetUserChannelsParams struct {
 	FeishuWebhook string
+	BarkKey       string
 	EmailAlerts   bool
 	ID            string
 }
 
 func (q *Queries) SetUserChannels(ctx context.Context, arg SetUserChannelsParams) error {
-	_, err := q.db.Exec(ctx, setUserChannels, arg.FeishuWebhook, arg.EmailAlerts, arg.ID)
+	_, err := q.db.Exec(ctx, setUserChannels,
+		arg.FeishuWebhook,
+		arg.BarkKey,
+		arg.EmailAlerts,
+		arg.ID,
+	)
 	return err
 }
 

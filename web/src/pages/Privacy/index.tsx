@@ -44,7 +44,7 @@ export function PrivacyPage() {
           </li>
           <li>
             <strong>What you track</strong>: the products, listings and sizes you follow, your alert rules and
-            notes, your Feishu webhook address, and a record of the alerts sent to you.
+            notes, your Feishu webhook address and Bark key, and a record of the alerts sent to you.
           </li>
           <li>
             <strong>Searches</strong>: the text of a search is kept with the product it names, so the next
@@ -65,12 +65,14 @@ export function PrivacyPage() {
             <strong>GitHub</strong> handles signing in.
           </li>
           <li>
-            <strong>Feishu</strong> receives the alert messages sent to the webhook you save. If email alerts
-            are on, the email provider that sends them sees your email address.
+            <strong>Feishu</strong> receives the alert messages sent to the webhook you save.{" "}
+            <strong>Bark</strong> (api.day.app) and Apple receive the alerts pushed to your iPhone if you save
+            a Bark key. If email alerts are on, the email provider that sends them sees your email address.
           </li>
           <li>
             <strong>The AI model provider</strong> (DeepSeek) receives search text and the store pages and
-            listing titles Dipwatch reads. It never receives your email address, notes or webhook.
+            listing titles Dipwatch reads, and the product, store and price of each alert so it can word the
+            message. It never receives your email address, notes, webhook or Bark key.
           </li>
         </ul>
         <p>

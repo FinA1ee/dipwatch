@@ -111,7 +111,7 @@ func (q *Queries) ListPinnedOffers(ctx context.Context, arg ListPinnedOffersPara
 
 const listProductWatchers = `-- name: ListProductWatchers :many
 SELECT w.id, w.user_id, w.rules, w.baseline_price_cny_minor, w.last_price_cny_minor, w.created_at, w.sources, w.offer_id, w.variant,
-       u.email, u.feishu_webhook, u.email_alerts
+       u.email, u.feishu_webhook, u.bark_key, u.email_alerts
 FROM app.watch_items w
 JOIN app.users u ON u.id = w.user_id
 WHERE w.product_id = $1
@@ -129,6 +129,7 @@ type ListProductWatchersRow struct {
 	Variant               string
 	Email                 string
 	FeishuWebhook         string
+	BarkKey               string
 	EmailAlerts           bool
 }
 
@@ -154,6 +155,7 @@ func (q *Queries) ListProductWatchers(ctx context.Context, productID int64) ([]L
 			&i.Variant,
 			&i.Email,
 			&i.FeishuWebhook,
+			&i.BarkKey,
 			&i.EmailAlerts,
 		); err != nil {
 			return nil, err

@@ -59,7 +59,7 @@ core/                    Go module: core API and worker
   internal/search/       search, ranking, result streams
   internal/matcher/      LLM listing matcher
   internal/tracking/     tracked products and alert settings
-  internal/alerts/       alert rules; internal/notify/ sends Feishu and email
+  internal/alerts/       alert rules and LLM wording; internal/notify/ sends Feishu, Bark and email
   internal/limits/       budget limits; internal/spend/ is the daily spend breaker
   internal/jobs/         River jobs: refreshes, alerts, schedule, FX
   internal/live/         live agent log for the admin page

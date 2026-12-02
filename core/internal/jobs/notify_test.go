@@ -16,6 +16,8 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
+	"github.com/FinA1ee/dipwatch/core/internal/alerts"
+	"github.com/FinA1ee/dipwatch/core/internal/llm"
 	"github.com/FinA1ee/dipwatch/core/internal/notify"
 	"github.com/FinA1ee/dipwatch/core/internal/store"
 )
@@ -34,13 +36,7 @@ func feishuServer(t *testing.T, code *int, got *[]string) notify.Feishu {
 		_ = json.NewEncoder(w).Encode(map[string]any{"code": *code, "msg": "test"})
 	}))
 	t.Cleanup(srv.Close)
-	target, _ := url.Parse(srv.URL)
-	transport := srv.Client().Transport.(*http.Transport).Clone()
-	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, network, target.Host)
-	}
-	transport.TLSClientConfig.InsecureSkipVerify = true //nolint:gosec // test server certificate
-	return notify.Feishu{Client: &http.Client{Transport: transport}}
+	return notify.Feishu{Client: dialing(srv)}
 }
 
 func TestNotifySendsOnceAndGivesUpOnARefusal(t *testing.T) {
@@ -83,7 +79,7 @@ func TestNotifySendsOnceAndGivesUpOnARefusal(t *testing.T) {
 	if err := worker.Work(ctx, job(sent)); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || !strings.Contains(got[0], "1499.00 USD") || !strings.Contains(got[0], "10% below") ||
+	if len(got) != 1 || !strings.HasPrefix(got[0], "dipwatch: ") || !strings.Contains(got[0], "$1,499") || !strings.Contains(got[0], "10% below") ||
 		!strings.Contains(got[0], fmt.Sprintf("http://site.test/p/%d", product.ID)) {
 		t.Fatalf("message: %q", got)
 	}
@@ -103,4 +99,70 @@ func TestNotifySendsOnceAndGivesUpOnARefusal(t *testing.T) {
 	if err != nil || row.Status != "failed" {
 		t.Fatalf("status after refusal: %q, %v", row.Status, err)
 	}
+
+	// Worded by the model, then pushed to Bark with the listing as the tap target.
+	if err := q.SetUserChannels(ctx, store.SetUserChannelsParams{ID: user, BarkKey: "examplexxkey0000"}); err != nil {
+		t.Fatal(err)
+	}
+	var pushes []map[string]string
+	worker.Bark = barkServer(t, &pushes)
+	model := &wordingModel{title: "GPU X is back", body: "GPU X is in stock again at the test store, $1,499."}
+	worker.Writer = &alerts.Writer{Model: model}
+	id, err := q.InsertAlert(ctx, store.InsertAlertParams{WatchItemID: w.ID, OfferID: offerID, Rule: "back_in_stock", Channel: "bark"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := worker.Work(ctx, job(id)); err != nil {
+		t.Fatal(err)
+	}
+	if len(pushes) != 1 || pushes[0]["title"] != model.title || pushes[0]["body"] != model.body ||
+		pushes[0]["url"] != "https://example.test/x" || pushes[0]["device_key"] != "examplexxkey0000" {
+		t.Fatalf("pushes: %v", pushes)
+	}
+	// A model that invents a price falls back to the template.
+	model.body = "GPU X is in stock again, now $999."
+	id, err = q.InsertAlert(ctx, store.InsertAlertParams{WatchItemID: w.ID, OfferID: offerID, Rule: "new_source", Channel: "bark"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := worker.Work(ctx, job(id)); err != nil {
+		t.Fatal(err)
+	}
+	if len(pushes) != 2 || !strings.HasPrefix(pushes[1]["body"], "$1,499 at ") {
+		t.Fatalf("fallback push: %v", pushes[1])
+	}
+}
+
+// barkServer answers like Bark at api.day.app and records each push.
+func barkServer(t *testing.T, got *[]map[string]string) notify.Bark {
+	t.Helper()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		*got = append(*got, body)
+		_ = json.NewEncoder(w).Encode(map[string]any{"code": 200, "message": "success"})
+	}))
+	t.Cleanup(srv.Close)
+	return notify.Bark{Client: dialing(srv)}
+}
+
+// dialing is a client that reaches srv whatever host a request names.
+func dialing(srv *httptest.Server) *http.Client {
+	target, _ := url.Parse(srv.URL)
+	transport := srv.Client().Transport.(*http.Transport).Clone()
+	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, target.Host)
+	}
+	transport.TLSClientConfig.InsecureSkipVerify = true //nolint:gosec // test server certificate
+	return &http.Client{Transport: transport}
+}
+
+// wordingModel answers every chat with the same submit_message call.
+type wordingModel struct{ title, body string }
+
+func (m *wordingModel) Name() string                   { return "test-model" }
+func (m *wordingModel) CostMicros(in, out int64) int64 { return 0 }
+func (m *wordingModel) Chat(context.Context, []llm.Message, []llm.Tool) (llm.Turn, error) {
+	args, _ := json.Marshal(map[string]string{"title": m.title, "body": m.body})
+	return llm.Turn{ToolCalls: []llm.ToolCall{{ID: "1", Name: "submit_message", Arguments: string(args)}}}, nil
 }

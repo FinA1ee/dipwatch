@@ -30,7 +30,7 @@ type SourceDay struct {
 }
 
 type SpendDay struct {
-	Kind  string  `json:"kind" enum:"browse,match,intent"`
+	Kind  string  `json:"kind" enum:"browse,match,intent,notify"`
 	Day   string  `json:"day" format:"date"`
 	Calls int     `json:"calls"`
 	Cost  float64 `json:"cost_cny"`
@@ -44,7 +44,7 @@ type Metrics struct {
 // Summary is one run in the list.
 type Summary struct {
 	ID            int64     `json:"id"`
-	Kind          string    `json:"kind" enum:"browse,match,intent"`
+	Kind          string    `json:"kind" enum:"browse,match,intent,notify"`
 	SourceID      string    `json:"source_id,omitempty"`
 	ProductID     int64     `json:"product_id,omitempty"`
 	Model         string    `json:"model"`
